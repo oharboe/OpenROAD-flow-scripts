@@ -77,6 +77,7 @@ export MIN_CLK_ROUTING_LAYER = metal4
 export MAX_ROUTING_LAYER = metal10
 
 export OPT_POST_GRT_WNS ?= 0
+export GLOBAL_ROUTE_USE_CUGR ?= 1
 
 # Define fastRoute tcl
 export FASTROUTE_TCL ?= $(PLATFORM_DIR)/fastroute.tcl
@@ -85,10 +86,7 @@ export FASTROUTE_TCL ?= $(PLATFORM_DIR)/fastroute.tcl
 export KLAYOUT_TECH_FILE = $(PLATFORM_DIR)/FreePDK45.lyt
 
 # KLayout DRC ruledeck
-export KLAYOUT_DRC_FILE = $(PLATFORM_DIR)/drc/FreePDK45.lydrc
-
-# KLayout LVS ruledeck
-export KLAYOUT_LVS_FILE = $(PLATFORM_DIR)/lvs/FreePDK45.lylvs
+export KLAYOUT_DRC_FILE ?= $(PLATFORM_DIR)/drc/FreePDK45_drc.py
 
 # Allow empty GDS cell
 export GDS_ALLOW_EMPTY ?= fakeram.*
