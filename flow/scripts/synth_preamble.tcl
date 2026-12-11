@@ -73,7 +73,7 @@ proc read_design_sources { } {
   }
   set vIdirsArgs [join $vIdirsArgs]
 
-  if { [env_var_equals SYNTH_HDL_FRONTEND slang] } {
+  if { $::env(SYNTH_HDL_FRONTEND) eq "slang" } {
     # read_slang is built into Yosys >= 0.67, which vendors the frontend
     # under frontends/slang. Older Yosys needs the same code loaded as an
     # out-of-tree plugin; `plugin -i` finds it on YOSYS_PLUGIN_PATH. The
@@ -139,7 +139,7 @@ proc read_design_sources { } {
 
     # Workaround for yosys-slang#119
     setattr -unset init
-  } elseif { [env_var_equals SYNTH_HDL_FRONTEND verific] } {
+  } elseif { $::env(SYNTH_HDL_FRONTEND) eq "verific" } {
     if { [env_var_exists_and_non_empty VERILOG_INCLUDE_DIRS] } {
       verific -vlog-incdir {*}$::env(VERILOG_INCLUDE_DIRS)
     }
@@ -160,7 +160,7 @@ proc read_design_sources { } {
     if { [llength [concat [auto_memories_blackboxes] [auto_memories_names inline.txt]]] > 0 } {
       error "AUTO_MEMORIES unsupported with HDL frontend \"$::env(SYNTH_HDL_FRONTEND)\""
     }
-  } elseif { ![env_var_exists_and_non_empty SYNTH_HDL_FRONTEND] } {
+  } elseif { $::env(SYNTH_HDL_FRONTEND) eq "" } {
     verilog_defaults -push
     if { $::env(VERILOG_DEFINES) ne "" } {
       verilog_defaults -add {*}$::env(VERILOG_DEFINES)
@@ -225,6 +225,15 @@ foreach lib $::env(LIB_FILES) {
   append lib_args "-liberty $lib "
 }
 
+# Technology mapping reads each liberty file whole, every time it runs.
+# A block's timing model is no mapping target (see BLOCKS below).
+set map_lib_args ""
+foreach lib $::env(LIB_FILES) {
+  if { $lib ni $::env(BLOCK_TYP_LIBS) } {
+    append map_lib_args "-liberty $lib "
+  }
+}
+
 # Exclude dont_use cells. This includes macros that are specified via
 # LIB_FILES and ADDITIONAL_LIBS that are included in LIB_FILES.
 set lib_dont_use_args ""
@@ -239,7 +248,7 @@ foreach block $::env(BLOCKS) {
 
 # Technology mapping for cells
 set abc_args [list -script $abc_script \
-  {*}$lib_args {*}$lib_dont_use_args -constr $::env(OBJECTS_DIR)/abc.constr]
+  {*}$map_lib_args {*}$lib_dont_use_args -constr $::env(OBJECTS_DIR)/abc.constr]
 
 set constr [open $::env(OBJECTS_DIR)/abc.constr w]
 puts $constr "set_driving_cell $::env(ABC_DRIVER_CELL)"
