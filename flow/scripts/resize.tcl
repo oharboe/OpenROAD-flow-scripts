@@ -1,7 +1,7 @@
 utl::set_metrics_stage "placeopt__{}"
 source $::env(SCRIPTS_DIR)/load.tcl
 erase_non_stage_variables place
-load_design 3_3_place_gp.odb 2_floorplan.sdc
+load_design 3_3_place_gp.odb
 source_step_tcl PRE RESIZE
 
 log_cmd estimate_parasitics
@@ -11,11 +11,11 @@ set pin_count_before [sta::network_leaf_pin_count]
 
 set_dont_use $::env(DONT_USE_CELLS)
 
-if { [env_var_exists_and_non_empty EARLY_SIZING_CAP_RATIO] } {
-  log_cmd set_opt_config -set_early_sizing_cap_ratio $env(EARLY_SIZING_CAP_RATIO)
+if { $::env(EARLY_SIZING_CAP_RATIO) ne "" } {
+  log_cmd set_opt_config -set_early_sizing_cap_ratio $::env(EARLY_SIZING_CAP_RATIO)
 }
 
-if { [env_var_equals SWAP_ARITH_OPERATORS 1] } {
+if { $::env(SWAP_ARITH_OPERATORS) } {
   # Enable sanity checker until replace_arith_modules becomes stable
   set_debug_level ODB replace_design_check_sanity 1
   set density [estimate_target_density -overflow 0.1]
