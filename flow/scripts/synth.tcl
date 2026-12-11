@@ -115,18 +115,16 @@ if { [env_var_exists_and_non_empty SYNTH_KEEP_MODULES] } {
   }
 }
 
-if { [env_var_exists_and_non_empty SYNTH_HIER_SEPARATOR] } {
-  scratchpad -set flatten.separator $::env(SYNTH_HIER_SEPARATOR)
-}
+scratchpad -set flatten.separator $::env(SYNTH_HIER_SEPARATOR)
 
-set synth_full_args [env_var_or_empty SYNTH_ARGS]
-if { [env_var_exists_and_non_empty SYNTH_OPERATIONS_ARGS] } {
+set synth_full_args $::env(SYNTH_ARGS)
+if { $::env(SYNTH_OPERATIONS_ARGS) ne "" } {
   set synth_full_args [concat $synth_full_args $::env(SYNTH_OPERATIONS_ARGS)]
 } else {
   set synth_full_args [concat $synth_full_args \
     "-extra-map $::env(FLOW_HOME)/platforms/common/lcu_kogge_stone.v"]
 }
-if { [env_var_equals SYNTH_OPT_HIER 1] } {
+if { $::env(SYNTH_OPT_HIER) } {
   set synth_full_args [concat $synth_full_args -hieropt]
 }
 
@@ -150,23 +148,19 @@ if {
   # defer flattening until we have decided what hierarchy to keep
   synth -run :fine
 
-  if { [env_var_exists_and_non_empty SYNTH_MINIMUM_KEEP_SIZE] } {
-    set ungroup_threshold $::env(SYNTH_MINIMUM_KEEP_SIZE)
-    puts "Keep modules above estimated size of
+  set ungroup_threshold $::env(SYNTH_MINIMUM_KEEP_SIZE)
+  puts "Keep modules above estimated size of
       $ungroup_threshold gate equivalents"
 
-    convert_liberty_areas
-    keep_hierarchy -min_cost $ungroup_threshold
-  } else {
-    keep_hierarchy
-  }
+  convert_liberty_areas
+  keep_hierarchy -min_cost $ungroup_threshold
 
   # Re-run coarse-level script, this time do pass -flatten
   synth -flatten -run coarse:fine {*}$synth_full_args
 }
 
 # Resolve internal tristates left by the slang frontend ---
-if { [env_var_equals SYNTH_HDL_FRONTEND slang] } {
+if { $::env(SYNTH_HDL_FRONTEND) eq "slang" } {
   tribuf -logic
   opt_clean
 }
@@ -188,7 +182,7 @@ if { $::env(SYNTH_MOCK_LARGE_MEMORIES) } {
 # the file goes: dropping the sort changes results and is its own change.
 write_json /dev/null
 
-if { [env_var_exists_and_non_empty SYNTH_RETIME_MODULES] } {
+if { $::env(SYNTH_RETIME_MODULES) ne "" } {
   # Each entry is a glob over the modules flattening left: the top and the
   # kept modules. In a partition (SYNTH_CHECKPOINT set) a module of another
   # partition is not in this partition's checkpoint, so there an entry
@@ -223,8 +217,8 @@ if { [env_var_exists_and_non_empty SYNTH_RETIME_MODULES] } {
 }
 
 if {
-  [env_var_equals SYNTH_WRAPPED_OPERATORS 1] ||
-  [env_var_equals SWAP_ARITH_OPERATORS 1]
+  $::env(SYNTH_WRAPPED_OPERATORS) ||
+  $::env(SWAP_ARITH_OPERATORS)
 } {
   log_cmd source $::env(SCRIPTS_DIR)/synth_wrap_operators.tcl
 } else {
@@ -247,10 +241,10 @@ opt -purge
 if {
   $::env(ADDER_MAP_FILE) ne "" &&
   (
-    (![env_var_equals SYNTH_WRAPPED_OPERATORS 1] &&
-      ![env_var_equals SWAP_ARITH_OPERATORS 1]) ||
-    (([env_var_equals SYNTH_WRAPPED_OPERATORS 1] ||
-        [env_var_equals SWAP_ARITH_OPERATORS 1]) &&
+    (!$::env(SYNTH_WRAPPED_OPERATORS) &&
+      !$::env(SWAP_ARITH_OPERATORS)) ||
+    (($::env(SYNTH_WRAPPED_OPERATORS) ||
+        $::env(SWAP_ARITH_OPERATORS)) &&
       ![design_has_extracted_operators])
   )
 } {
@@ -272,17 +266,17 @@ if { $::env(LATCH_MAP_FILE) ne "" } {
 }
 
 # Clock gate inference.
-if { [env_var_equals INFER_CLKGATES 1] } {
+if { $::env(INFER_CLKGATES) } {
   set clkgate_args {}
   if {
-    [env_var_exists_and_non_empty POS_CLKGATE_AND_PORTS] ||
-    [env_var_exists_and_non_empty NEG_CLKGATE_AND_PORTS]
+    $::env(POS_CLKGATE_AND_PORTS) ne "" ||
+    $::env(NEG_CLKGATE_AND_PORTS) ne ""
   } {
-    if { [env_var_exists_and_non_empty POS_CLKGATE_AND_PORTS] } {
+    if { $::env(POS_CLKGATE_AND_PORTS) ne "" } {
       lappend clkgate_args "-pos"
       lappend clkgate_args {*}$::env(POS_CLKGATE_AND_PORTS)
     }
-    if { [env_var_exists_and_non_empty NEG_CLKGATE_AND_PORTS] } {
+    if { $::env(NEG_CLKGATE_AND_PORTS) ne "" } {
       lappend clkgate_args "-neg"
       lappend clkgate_args {*}$::env(NEG_CLKGATE_AND_PORTS)
     }
@@ -290,10 +284,10 @@ if { [env_var_equals INFER_CLKGATES 1] } {
     # Let yosys decide on which clock gating cell to use
     lappend clkgate_args {*}$lib_args
   }
-  if { [env_var_exists_and_non_empty INFER_CLKGATES_MIN_NET_SIZE] } {
+  if { $::env(INFER_CLKGATES_MIN_NET_SIZE) ne "" } {
     lappend clkgate_args -min_net_size $::env(INFER_CLKGATES_MIN_NET_SIZE)
   }
-  if { [env_var_exists_and_non_empty INFER_CLKGATES_EXCLUDE] } {
+  if { $::env(INFER_CLKGATES_EXCLUDE) ne "" } {
     lappend clkgate_args *
     foreach pattern $::env(INFER_CLKGATES_EXCLUDE) {
       lappend clkgate_args $pattern %d
@@ -311,7 +305,7 @@ if { $::env(DFF_LIB_FILE) ne "" } {
   dfflegalize {*}$legalize_args
   techmap -map $::env(DFF_MAP_FILE)
 } else {
-  dfflibmap {*}$lib_args {*}$lib_dont_use_args
+  dfflibmap {*}$map_lib_args {*}$lib_dont_use_args
 }
 opt
 
@@ -319,8 +313,8 @@ opt
 setundef -zero
 
 if {
-  ![env_var_equals SYNTH_WRAPPED_OPERATORS 1] &&
-  ![env_var_equals SWAP_ARITH_OPERATORS 1]
+  !$::env(SYNTH_WRAPPED_OPERATORS) &&
+  !$::env(SWAP_ARITH_OPERATORS)
 } {
   log_cmd abc {*}$abc_args
 } else {
@@ -361,8 +355,8 @@ tee -o $::env(REPORTS_DIR)/synth_stat.txt stat -hierarchy {*}$lib_args
 # check the design is composed exclusively of target cells, and
 # check for other problems
 if {
-  ![env_var_equals SYNTH_WRAPPED_OPERATORS 1] &&
-  ![env_var_equals SWAP_ARITH_OPERATORS 1]
+  !$::env(SYNTH_WRAPPED_OPERATORS) &&
+  !$::env(SWAP_ARITH_OPERATORS)
 } {
   check -assert -mapped
 } else {

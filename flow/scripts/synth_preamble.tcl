@@ -34,7 +34,7 @@ if { $::env(SYNTH_NETLIST_FILES) ne "" } {
 
 proc read_checkpoint { file } {
   # We are reading a Yosys checkpoint
-  if { [file extension $file] == ".json" } {
+  if { [file extension $file] eq ".json" } {
     read_json $file
   } else {
     read_rtlil $file
@@ -73,7 +73,7 @@ proc read_design_sources { } {
   }
   set vIdirsArgs [join $vIdirsArgs]
 
-  if { [env_var_equals SYNTH_HDL_FRONTEND slang] } {
+  if { $::env(SYNTH_HDL_FRONTEND) eq "slang" } {
     # read_slang is built into Yosys >= 0.67, which vendors the frontend
     # under frontends/slang. Older Yosys needs the same code loaded as an
     # out-of-tree plugin; `plugin -i` finds it on YOSYS_PLUGIN_PATH. The
@@ -84,7 +84,7 @@ proc read_design_sources { } {
     }
     set slang_args [list \
       -D SYNTHESIS --keep-hierarchy --compat=vcs --ignore-assertions --top $::env(DESIGN_NAME) \
-      {*}$vIdirsArgs {*}[env_var_or_empty VERILOG_DEFINES]]
+      {*}$vIdirsArgs {*}$::env(VERILOG_DEFINES)]
 
     # slang requires all files at once
     lappend slang_args {*}[synth_verilog_files]
@@ -112,10 +112,8 @@ proc read_design_sources { } {
     # Apply module blackboxing based on module names as they appear
     # in the input, that is before any module name mangling done
     # by elaboration and synthesis
-    if { [env_var_exists_and_non_empty SYNTH_BLACKBOXES] } {
-      foreach m $::env(SYNTH_BLACKBOXES) {
-        lappend slang_args --blackboxed-module "$m"
-      }
+    foreach m $::env(SYNTH_BLACKBOXES) {
+      lappend slang_args --blackboxed-module "$m"
     }
 
     # Blackbox AUTO_MEMORIES-detected memory modules so their generated
@@ -141,11 +139,11 @@ proc read_design_sources { } {
 
     # Workaround for yosys-slang#119
     setattr -unset init
-  } elseif { [env_var_equals SYNTH_HDL_FRONTEND verific] } {
+  } elseif { $::env(SYNTH_HDL_FRONTEND) eq "verific" } {
     if { [env_var_exists_and_non_empty VERILOG_INCLUDE_DIRS] } {
       verific -vlog-incdir {*}$::env(VERILOG_INCLUDE_DIRS)
     }
-    if { [env_var_exists_and_non_empty VERILOG_DEFINES] } {
+    if { $::env(VERILOG_DEFINES) ne "" } {
       verific -vlog-define {*}$::env(VERILOG_DEFINES)
     }
     verific -sv2012 {*}[synth_verilog_files]
@@ -156,15 +154,15 @@ proc read_design_sources { } {
       chparam -set $key $value $::env(DESIGN_NAME)
     }
 
-    if { [env_var_exists_and_non_empty SYNTH_BLACKBOXES] } {
+    if { $::env(SYNTH_BLACKBOXES) ne "" } {
       error "Non-empty SYNTH_BLACKBOXES unsupported with HDL frontend \"verific\""
     }
     if { [llength [concat [auto_memories_blackboxes] [auto_memories_names inline.txt]]] > 0 } {
       error "AUTO_MEMORIES unsupported with HDL frontend \"$::env(SYNTH_HDL_FRONTEND)\""
     }
-  } elseif { ![env_var_exists_and_non_empty SYNTH_HDL_FRONTEND] } {
+  } elseif { $::env(SYNTH_HDL_FRONTEND) eq "" } {
     verilog_defaults -push
-    if { [env_var_exists_and_non_empty VERILOG_DEFINES] } {
+    if { $::env(VERILOG_DEFINES) ne "" } {
       verilog_defaults -add {*}$::env(VERILOG_DEFINES)
     }
     foreach file [synth_verilog_files] {
@@ -199,7 +197,7 @@ proc read_design_sources { } {
       read_auto_memories_inline
       hierarchy -check -top $::env(DESIGN_NAME)
     }
-    if { [env_var_exists_and_non_empty SYNTH_BLACKBOXES] } {
+    if { $::env(SYNTH_BLACKBOXES) ne "" } {
       hierarchy -check -top $::env(DESIGN_NAME)
       foreach m $::env(SYNTH_BLACKBOXES) {
         blackbox $m
@@ -227,25 +225,30 @@ foreach lib $::env(LIB_FILES) {
   append lib_args "-liberty $lib "
 }
 
+# Technology mapping reads each liberty file whole, every time it runs.
+# A block's timing model is no mapping target (see BLOCKS below).
+set map_lib_args ""
+foreach lib $::env(LIB_FILES) {
+  if { $lib ni $::env(BLOCK_TYP_LIBS) } {
+    append map_lib_args "-liberty $lib "
+  }
+}
+
 # Exclude dont_use cells. This includes macros that are specified via
 # LIB_FILES and ADDITIONAL_LIBS that are included in LIB_FILES.
 set lib_dont_use_args ""
-if { [env_var_exists_and_non_empty DONT_USE_CELLS] } {
-  foreach cell $::env(DONT_USE_CELLS) {
-    lappend lib_dont_use_args -dont_use $cell
-  }
+foreach cell $::env(DONT_USE_CELLS) {
+  lappend lib_dont_use_args -dont_use $cell
 }
 # Never map logic onto a hardened block. A block's timing model gives a
 # constant output a function, and ABC would take the block for a gate.
-if { [env_var_exists_and_non_empty BLOCKS] } {
-  foreach block $::env(BLOCKS) {
-    lappend lib_dont_use_args -dont_use $block
-  }
+foreach block $::env(BLOCKS) {
+  lappend lib_dont_use_args -dont_use $block
 }
 
 # Technology mapping for cells
 set abc_args [list -script $abc_script \
-  {*}$lib_args {*}$lib_dont_use_args -constr $::env(OBJECTS_DIR)/abc.constr]
+  {*}$map_lib_args {*}$lib_dont_use_args -constr $::env(OBJECTS_DIR)/abc.constr]
 
 set constr [open $::env(OBJECTS_DIR)/abc.constr w]
 puts $constr "set_driving_cell $::env(ABC_DRIVER_CELL)"
@@ -264,19 +267,19 @@ proc convert_liberty_areas { } {
       continue
     }
     set area [rtlil::get_attr -string -mod $cell area]
-    if { $found_cell == "" || $area < $found_cell_area } {
+    if { $found_cell eq "" || $area < $found_cell_area } {
       set found_cell $cell
       set found_cell_area $area
     }
   }
-  if { $found_cell == "" } {
+  if { $found_cell eq "" } {
     error "reference nand2 cell not found"
   }
 
   # convert the area on all Liberty cells to a gate number equivalent
   foreach box [tee -q -s result.string select -list-mod =A:area =A:liberty_cell %i] {
     set area [rtlil::get_attr -mod -string $box area]
-    set gate_eq [expr int($area / $found_cell_area)]
+    set gate_eq [expr { int($area / $found_cell_area) }]
     rtlil::set_attr -mod -uint $box gate_cost_equivalent $gate_eq
   }
 
