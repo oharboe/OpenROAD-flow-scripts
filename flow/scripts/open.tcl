@@ -2,7 +2,7 @@ source $::env(SCRIPTS_DIR)/util.tcl
 
 source_env_var_if_exists PLATFORM_TCL
 
-if { [env_var_equals GUI_TIMING 1] } {
+if { $::env(GUI_TIMING) } {
   source $::env(SCRIPTS_DIR)/read_liberty.tcl
 }
 
@@ -40,7 +40,7 @@ proc read_timing { input_file } {
   } else {
     log_cmd source $::env(PLATFORM_DIR)/setRC.tcl
   }
-  if { [env_var_exists_and_non_empty WIRE_LOAD_MODEL] } {
+  if { $::env(WIRE_LOAD_MODEL) ne "" } {
     # OpenSTA applies a wire-load model only to nets without parasitics.
     log_cmd set_wire_load_model -name $::env(WIRE_LOAD_MODEL)
   }
