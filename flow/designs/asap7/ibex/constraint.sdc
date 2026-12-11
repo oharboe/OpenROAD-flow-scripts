@@ -1,6 +1,6 @@
 set clk_name core_clock
 set clk_port_name clk_i
-set clk_period 1000
+set clk_period 900
 set clk_io_pct 0.2
 
 set clk_port [get_ports $clk_port_name]
@@ -13,5 +13,5 @@ set_clock_latency 161.775 [get_clocks $clk_io_name]
 
 set non_clock_inputs [all_inputs -no_clocks]
 
-set_input_delay [expr $clk_period * $clk_io_pct] -clock $clk_io_name $non_clock_inputs
-set_output_delay [expr $clk_period * $clk_io_pct] -clock $clk_io_name [all_outputs]
+set_input_delay [expr { $clk_period * $clk_io_pct }] -clock $clk_io_name $non_clock_inputs
+set_output_delay [expr { $clk_period * $clk_io_pct }] -clock $clk_io_name [all_outputs]
