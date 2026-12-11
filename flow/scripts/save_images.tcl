@@ -4,10 +4,10 @@ gui::save_display_controls
 
 set height [[[ord::get_db_block] getBBox] getDY]
 set height [ord::dbu_to_microns $height]
-set resolution [expr $height / 1000]
+set resolution [expr { $height / 1000 }]
 
 set markerdb [[ord::get_db_block] findMarkerCategory DRC]
-if { $markerdb != "NULL" && [$markerdb getMarkerCount] > 0 } {
+if { $markerdb ne "NULL" && [$markerdb getMarkerCount] > 0 } {
   gui::select_marker_category $markerdb
 }
 
@@ -41,7 +41,7 @@ gui::set_display_controls "Instances/Physical/Fill cell" visible false
 gui::set_display_controls "Misc/Instances/*" visible false
 save_image -resolution $resolution $::env(REPORTS_DIR)/final_placement.webp
 
-if { [env_var_exists_and_non_empty PWR_NETS_VOLTAGES] } {
+if { $::env(PWR_NETS_VOLTAGES) ne "" } {
   gui::set_display_controls "Heat Maps/IR Drop" visible true
   gui::set_heatmap IRDrop Layer $::env(IR_DROP_LAYER)
   gui::set_heatmap IRDrop ShowLegend 1
@@ -63,15 +63,17 @@ gui::clear_selections
 
 gui::show_widget "Clock Tree Viewer"
 foreach scene [get_scenes] {
+  set scene_name [get_name $scene]
   foreach clock [get_clocks *] {
     if { [llength [get_property $clock sources]] > 0 } {
       set clock_name [get_name $clock]
       save_clocktree_image -clock $clock_name \
         -width 1024 -height 1024 \
         -scene $scene \
-        $::env(REPORTS_DIR)/cts_$clock_name.webp
+        $::env(REPORTS_DIR)/cts_${scene_name}_${clock_name}.webp
       gui::select_clockviewer_clock $clock_name
-      save_image -resolution $resolution $::env(REPORTS_DIR)/cts_${scene}_${clock_name}_layout.webp
+      save_image -resolution $resolution \
+        $::env(REPORTS_DIR)/cts_${scene_name}_${clock_name}_layout.webp
     }
   }
 }
