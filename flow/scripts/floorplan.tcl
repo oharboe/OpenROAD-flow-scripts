@@ -1,7 +1,16 @@
 utl::set_metrics_stage "floorplan__{}"
 source $::env(SCRIPTS_DIR)/load.tcl
 erase_non_stage_variables floorplan
-load_design 1_synth.odb 1_synth.sdc
+load_stage_input 1_synth.odb
+
+# The global connections, before any step can mark an instance
+# dont_touch: global_connect skips one (ODB-0383). The rules stay in the
+# database for a later step that creates instances.
+if { $::env(GLOBAL_CONNECT_TCL) ne "" } {
+  log_cmd source $::env(GLOBAL_CONNECT_TCL)
+  log_cmd global_connect
+}
+
 source_step_tcl PRE FLOORPLAN
 
 proc report_unused_masters { } {
@@ -11,7 +20,7 @@ proc report_unused_masters { } {
   foreach lib $libs {
     foreach master [$lib getMasters] {
       # filter out non-block masters, or you can remove this conditional to detect any unused master
-      if { [$master getType] == "BLOCK" } {
+      if { [$master getType] eq "BLOCK" } {
         lappend masters $master
       }
     }
@@ -45,11 +54,10 @@ set additional_args ""
 append_env_var additional_args ADDITIONAL_SITES -additional_sites 1
 
 # Check which floorplan initialization method is specified (mutually exclusive)
-set use_floorplan_def [env_var_exists_and_non_empty FLOORPLAN_DEF]
-set use_footprint [env_var_exists_and_non_empty FOOTPRINT]
-set use_die_and_core_area \
-  [expr { [env_var_exists_and_non_empty DIE_AREA] && [env_var_exists_and_non_empty CORE_AREA] }]
-set use_core_utilization [env_var_exists_and_non_empty CORE_UTILIZATION]
+set use_floorplan_def [expr { $::env(FLOORPLAN_DEF) ne "" }]
+set use_footprint [expr { $::env(FOOTPRINT) ne "" }]
+set use_die_and_core_area [expr { $::env(DIE_AREA) ne "" && $::env(CORE_AREA) ne "" }]
+set use_core_utilization [expr { $::env(CORE_UTILIZATION) ne "" }]
 
 # Enforce mutual exclusion - exactly one method must be specified
 set methods_defined \
@@ -80,7 +88,7 @@ if { $use_floorplan_def } {
     {*}$additional_args
   # Method 4: Calculate core area from utilization, aspect ratio, and margins
 } elseif { $use_core_utilization } {
-  initialize_floorplan -utilization $::env(CORE_UTILIZATION) \
+  log_cmd initialize_floorplan -utilization $::env(CORE_UTILIZATION) \
     -aspect_ratio $::env(CORE_ASPECT_RATIO) \
     -core_space $::env(CORE_MARGIN) \
     -site $::env(PLACE_SITE) \
@@ -91,17 +99,17 @@ if { $use_floorplan_def } {
 }
 
 # Create routing tracks: MAKE_TRACKS script, platform make_tracks.tcl, or make_tracks command
-if { [env_var_exists_and_non_empty MAKE_TRACKS] } {
+if { $::env(MAKE_TRACKS) ne "" } {
   log_cmd source $::env(MAKE_TRACKS)
 } elseif { [file exists $::env(PLATFORM_DIR)/make_tracks.tcl] } {
   log_cmd source $::env(PLATFORM_DIR)/make_tracks.tcl
 } else {
-  make_tracks
+  log_cmd make_tracks
 }
 
 # Configure global routing: FASTROUTE_TCL script or
 # set_global_routing_layer_adjustment/set_routing_layers
-if { [env_var_exists_and_non_empty FASTROUTE_TCL] } {
+if { $::env(FASTROUTE_TCL) ne "" } {
   log_cmd source $::env(FASTROUTE_TCL)
 } else {
   log_cmd \
@@ -111,10 +119,10 @@ if { [env_var_exists_and_non_empty FASTROUTE_TCL] } {
 }
 
 source_env_var_if_exists FOOTPRINT_TCL
-set_dont_use $::env(DONT_USE_CELLS)
+log_cmd set_dont_use $::env(DONT_USE_CELLS)
 
 # The transforms below (repair_tie_fanout, replace_arith_modules,
-# remove_buffers, repair_timing_helper) look like synthesis-stage
+# repair_timing_helper) look like synthesis-stage
 # operations: they all act on the netlist and don't touch placement.
 # But they DO depend on having a floorplan in place — initialize_floorplan
 # above placed the bterms on the die boundary and set_routing_layers
@@ -133,30 +141,25 @@ if { !$::env(SKIP_REPAIR_TIE_FANOUT) } {
   # This needs to come before any call to remove_buffers.  You could have one
   # tie driving multiple buffers that drive multiple outputs.
   # Repair tie lo fanout
-  puts "Repair tie lo fanout..."
   set tielo_cell_name [lindex $::env(TIELO_CELL_AND_PORT) 0]
   set tielo_lib_name [get_name [get_property [lindex [get_lib_cell $tielo_cell_name] 0] library]]
   set tielo_pin $tielo_lib_name/$tielo_cell_name/[lindex $::env(TIELO_CELL_AND_PORT) 1]
-  repair_tie_fanout -separation $::env(TIE_SEPARATION) $tielo_pin
+  log_cmd repair_tie_fanout -separation $::env(TIE_SEPARATION) $tielo_pin
 
   # Repair tie hi fanout
-  puts "Repair tie hi fanout..."
   set tiehi_cell_name [lindex $::env(TIEHI_CELL_AND_PORT) 0]
   set tiehi_lib_name [get_name [get_property [lindex [get_lib_cell $tiehi_cell_name] 0] library]]
   set tiehi_pin $tiehi_lib_name/$tiehi_cell_name/[lindex $::env(TIEHI_CELL_AND_PORT) 1]
-  repair_tie_fanout -separation $::env(TIE_SEPARATION) $tiehi_pin
+  log_cmd repair_tie_fanout -separation $::env(TIE_SEPARATION) $tiehi_pin
 }
 
-if { [env_var_exists_and_non_empty SWAP_ARITH_OPERATORS] } {
+if { $::env(SWAP_ARITH_OPERATORS) } {
   # Enable sanity checker until replace_arith_modules becomes stable
   set_debug_level ODB replace_design_check_sanity 1
-  replace_arith_modules
+  log_cmd replace_arith_modules
 }
 
-if { $::env(REMOVE_ABC_BUFFERS) } {
-  # remove buffers inserted by yosys/abc
-  remove_buffers
-} else {
+if { !$::env(SKIP_FLOORPLAN_REPAIR_TIMING) } {
   # Skip clone & split
   repair_timing_helper -setup -skip_last_gasp -sequence "unbuffer,sizeup,swap,vt_swap"
 }
@@ -171,4 +174,3 @@ source_step_tcl POST FLOORPLAN
 source_env_var_if_exists IO_CONSTRAINTS
 
 orfs_write_db $::env(RESULTS_DIR)/2_1_floorplan.odb
-orfs_write_sdc $::env(RESULTS_DIR)/2_1_floorplan.sdc
