@@ -16,24 +16,16 @@ proc do_dpl { } {
   detailed_placement_helper
 
   if { $::env(ENABLE_DPO) } {
-    if { [env_var_exists_and_non_empty DPO_MAX_DISPLACEMENT] } {
-      log_cmd improve_placement -max_displacement $::env(DPO_MAX_DISPLACEMENT)
-    } else {
-      log_cmd improve_placement
-    }
+    log_cmd improve_placement -max_displacement $::env(DPO_MAX_DISPLACEMENT)
   }
   log_cmd optimize_mirroring
 
   utl::info FLW 12 "Placement violations [check_placement -placeable -verbose]."
 
-  log_cmd estimate_parasitics
+  estimate_parasitics_for_report
 }
 
-set result [catch { do_dpl } errMsg]
-if { $result != 0 } {
-  orfs_write_db $::env(RESULTS_DIR)/3_5_place_dp-failed.odb
-  error $errMsg
-}
+do_dpl
 
 report_metrics 3 "detailed place" true false
 
