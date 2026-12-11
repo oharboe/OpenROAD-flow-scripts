@@ -31,7 +31,7 @@ append_env_var global_placement_args GPL_RANDOM_SEED -random_seed 1
 # Parameters for timing driven mode in global placement
 if { $::env(GPL_TIMING_DRIVEN) } {
   lappend global_placement_args {-timing_driven}
-  if { [info exists ::env(GPL_KEEP_OVERFLOW)] } {
+  if { $::env(GPL_KEEP_OVERFLOW) ne "" } {
     lappend global_placement_args -keep_resize_below_overflow $::env(GPL_KEEP_OVERFLOW)
   }
 }
@@ -76,7 +76,7 @@ if { $place_ios } {
 log_cmd estimate_parasitics
 
 if { $::env(CLUSTER_FLOPS) } {
-  log_cmd cluster_flops {*}[env_var_or_empty CLUSTER_FLOPS_ARGS]
+  log_cmd cluster_flops {*}$::env(CLUSTER_FLOPS_ARGS)
   log_cmd estimate_parasitics
 }
 

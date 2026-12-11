@@ -90,7 +90,7 @@ proc extract_stage { input_file } {
     exit 1
   }
   lappend number_groups $num1
-  if { $num2 != "" } {
+  if { $num2 ne "" } {
     lappend number_groups $num2
   } else {
     lappend number_groups "0"
@@ -102,10 +102,6 @@ proc extract_stage { input_file } {
 proc sdc_file_of { design_file } {
   regsub {\.[^/]*$} $design_file .sdc sdc_file
   return $sdc_file
-}
-
-proc env_var_equals { env_var value } {
-  return [expr { [info exists ::env($env_var)] && $::env($env_var) == $value }]
 }
 
 proc env_var_exists_and_non_empty { env_var } {
@@ -120,7 +116,7 @@ proc env_var_exists_and_non_empty { env_var } {
 
 # The words of one of those lists; none without AUTO_MEMORIES.
 proc auto_memories_words { list } {
-  if { ![env_var_equals AUTO_MEMORIES 1] } {
+  if { !$::env(AUTO_MEMORIES) } {
     return {}
   }
   set fh [open "$::env(AUTO_MEMORIES_DIR)/$list" r]
@@ -162,7 +158,7 @@ proc auto_memories_views { ext } {
 proc append_env_var { list_name var_name prefix has_arg } {
   upvar $list_name list
   if {
-    (!$has_arg && [env_var_equals $var_name 1]) ||
+    (!$has_arg && $::env($var_name)) ||
     ($has_arg && [env_var_exists_and_non_empty $var_name])
   } {
     lappend list $prefix
@@ -255,13 +251,14 @@ proc erase_non_stage_variables { stage_name } {
 set global_route_congestion_report $::env(REPORTS_DIR)/congestion.rpt
 
 proc place_density_with_lb_addon { } {
-  if { [env_var_exists_and_non_empty PLACE_DENSITY_LB_ADDON] } {
+  if { $::env(PLACE_DENSITY_LB_ADDON) ne "" } {
     # check the lower boundary of the PLACE_DENSITY and add PLACE_DENSITY_LB_ADDON
     set place_density_lb [gpl::get_global_placement_uniform_density \
       -pad_left $::env(CELL_PAD_IN_SITES_GLOBAL_PLACEMENT) \
       -pad_right $::env(CELL_PAD_IN_SITES_GLOBAL_PLACEMENT)]
-    set place_density \
-      [expr $place_density_lb + ((1.0 - $place_density_lb) * $::env(PLACE_DENSITY_LB_ADDON)) + 0.01]
+    set place_density [expr {
+      $place_density_lb + ((1.0 - $place_density_lb) * $::env(PLACE_DENSITY_LB_ADDON)) + 0.01
+    }]
     if { $place_density > 1.0 } {
       utl::error FLW 24 \
         "Place density exceeds 1.0 (current PLACE_DENSITY_LB_ADDON = \
@@ -287,8 +284,8 @@ proc source_env_var_if_exists { env_var } {
 # will be default and this code will be deleted.
 proc hier_options { } {
   if {
-    ([env_var_equals SYNTH_WRAPPED_OPERATORS 1] ||
-      [env_var_equals SWAP_ARITH_OPERATORS 1]) &&
+    ($::env(SYNTH_WRAPPED_OPERATORS) ||
+      $::env(SWAP_ARITH_OPERATORS)) &&
     !$::env(OPENROAD_HIERARCHICAL)
   } {
     error "SYNTH_WRAPPED_OPERATORS or SWAP_ARITH_OPERATORS require OPENROAD_HIERARCHICAL to be set."
@@ -324,7 +321,7 @@ proc is_physical_only_master { master } {
 proc has_signal_pins { master } {
   foreach mterm [$master getMTerms] {
     set sig_type [$mterm getSigType]
-    if { $sig_type != "POWER" && $sig_type != "GROUND" } {
+    if { $sig_type ne "POWER" && $sig_type ne "GROUND" } {
       return 1
     }
   }
@@ -335,7 +332,7 @@ proc has_signal_pins { master } {
 proc has_liberty_cell { master } {
   set master_name [$master getName]
   set lib_cells [get_lib_cells -quiet */$master_name]
-  if { $lib_cells == {} } {
+  if { [llength $lib_cells] == 0 } {
     return 0
   }
   return 1
@@ -377,7 +374,7 @@ proc endpoint_slack_file { step } {
 # with that SPEF; whether a .spef file exists says nothing.
 proc final_extracts_parasitics { } {
   return [expr {
-    [env_var_exists_and_non_empty RCX_RULES]
+    $::env(RCX_RULES) ne ""
     && !$::env(SKIP_DETAILED_ROUTE)
   }]
 }
@@ -399,7 +396,7 @@ proc use_ccs_delay_calculator { } {
 # design is placed, what OpenROAD estimates (global routes if there are
 # any, else placement), else none.
 proc orfs_load_parasitics { step } {
-  if { $step == "6_final" && [final_extracts_parasitics] } {
+  if { $step eq "6_final" && [final_extracts_parasitics] } {
     log_cmd read_spef $::env(RESULTS_DIR)/6_final.spef
   } elseif { [grt::design_is_placed] } {
     log_cmd estimate_parasitics
@@ -466,7 +463,7 @@ proc copy_endpoint_slack { input_file output_file } {
   }
   set step [file rootname [file tail $output_file]]
   set chip [[ord::get_db] getChip]
-  if { $chip != "NULL" && [$chip getBlock] != "NULL" } {
+  if { $chip ne "NULL" && [$chip getBlock] ne "NULL" } {
     write_endpoint_slack $step
     return
   }
@@ -533,7 +530,7 @@ proc source_step_tcl { hook_type step_name } {
 # shows what the surgery changed. They are no make target and no build
 # output.
 proc synth_verilog_files { } {
-  if { ![env_var_exists_and_non_empty SYNTH_VERILOG_SURGERY] } {
+  if { $::env(SYNTH_VERILOG_SURGERY) eq "" } {
     return $::env(VERILOG_FILES)
   }
   set names [lmap f $::env(VERILOG_FILES) { file tail $f }]
