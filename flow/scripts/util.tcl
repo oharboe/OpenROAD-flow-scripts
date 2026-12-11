@@ -50,7 +50,7 @@ proc repair_timing_helper { args } {
 # DETAIL_PLACEMENT_ARGS (the legalizer and its window, say) apply to the
 # placement stage and to every re-legalization after it alike.
 proc detailed_placement_helper { args } {
-  log_cmd detailed_placement {*}[env_var_or_empty DETAIL_PLACEMENT_ARGS] {*}$args
+  log_cmd detailed_placement {*}$::env(DETAIL_PLACEMENT_ARGS) {*}$args
 }
 
 proc repair_design_helper { } {
@@ -90,7 +90,7 @@ proc extract_stage { input_file } {
     exit 1
   }
   lappend number_groups $num1
-  if { $num2 != "" } {
+  if { $num2 ne "" } {
     lappend number_groups $num2
   } else {
     lappend number_groups "0"
@@ -104,18 +104,61 @@ proc sdc_file_of { design_file } {
   return $sdc_file
 }
 
-proc env_var_equals { env_var value } {
-  return [expr { [info exists ::env($env_var)] && $::env($env_var) == $value }]
-}
-
 proc env_var_exists_and_non_empty { env_var } {
   return [expr { [info exists ::env($env_var)] && ![string equal $::env($env_var) ""] }]
+}
+
+# AUTO_MEMORIES: do-auto-memories writes into $RESULTS_DIR/memories the
+# lists below, and every later step reads the files they name, never
+# what a directory happens to hold. gen_memories.py writes each list
+# whole, after every view exists. Every step reads them from
+# AUTO_MEMORIES_DIR, synthesis included.
+
+# The words of one of those lists; none without AUTO_MEMORIES.
+proc auto_memories_words { list } {
+  if { !$::env(AUTO_MEMORIES) } {
+    return {}
+  }
+  set fh [open "$::env(AUTO_MEMORIES_DIR)/$list" r]
+  set content [read $fh]
+  close $fh
+  return [regexp -all -inline {\S+} $content]
+}
+
+# blackboxes.txt, `<module> <area>` a line: the macros, each with its
+# <module>.lib and <module>.lef, and the area synthesis costs it by. Its
+# words are a dict of the area of each module.
+proc auto_memories_areas { } {
+  return [auto_memories_words blackboxes.txt]
+}
+
+# The modules synthesis blackboxes, the macros of blackboxes.txt.
+proc auto_memories_blackboxes { } {
+  return [dict keys [auto_memories_areas]]
+}
+
+# A list of module names, one a line:
+# - inline.txt: register files whose generated netlist (<module>.v)
+#   replaces the RTL module's body in synthesis.
+# - regfile_cores.txt: the RAMs the register file wrappers instantiate
+#   as macros; in blackboxes.txt, but no module of the sources.
+# - regfiles.txt: register files that dissolve into their cells after
+#   macro placement (<module>.v, <module>.place).
+proc auto_memories_names { list } {
+  return [auto_memories_words $list]
+}
+
+# The view of every macro in blackboxes.txt, by extension (.lib, .lef).
+proc auto_memories_views { ext } {
+  return [lmap m [auto_memories_blackboxes] {
+    file join $::env(AUTO_MEMORIES_DIR) $m$ext
+  }]
 }
 
 proc append_env_var { list_name var_name prefix has_arg } {
   upvar $list_name list
   if {
-    (!$has_arg && [env_var_equals $var_name 1]) ||
+    (!$has_arg && $::env($var_name)) ||
     ($has_arg && [env_var_exists_and_non_empty $var_name])
   } {
     lappend list $prefix
@@ -141,13 +184,13 @@ proc pins_fixed_in_floorplan { } {
   }]
 }
 
-# set_place_config arguments for global_placement -place_ios, from the
+# set_placer_config arguments for global_placement -place_ios, from the
 # place_pins settings.
-proc place_pins_args_to_place_config { } {
+proc place_pins_args_to_placer_config { } {
   set config_args [list \
     -io_pin_hor_layers $::env(IO_PLACER_H) \
     -io_pin_ver_layers $::env(IO_PLACER_V)]
-  set pins_args [env_var_or_empty PLACE_PINS_ARGS]
+  set pins_args $::env(PLACE_PINS_ARGS)
   for { set i 0 } { $i < [llength $pins_args] } { incr i } {
     set arg [lindex $pins_args $i]
     switch -- $arg {
@@ -208,13 +251,14 @@ proc erase_non_stage_variables { stage_name } {
 set global_route_congestion_report $::env(REPORTS_DIR)/congestion.rpt
 
 proc place_density_with_lb_addon { } {
-  if { [env_var_exists_and_non_empty PLACE_DENSITY_LB_ADDON] } {
+  if { $::env(PLACE_DENSITY_LB_ADDON) ne "" } {
     # check the lower boundary of the PLACE_DENSITY and add PLACE_DENSITY_LB_ADDON
     set place_density_lb [gpl::get_global_placement_uniform_density \
       -pad_left $::env(CELL_PAD_IN_SITES_GLOBAL_PLACEMENT) \
       -pad_right $::env(CELL_PAD_IN_SITES_GLOBAL_PLACEMENT)]
-    set place_density \
-      [expr $place_density_lb + ((1.0 - $place_density_lb) * $::env(PLACE_DENSITY_LB_ADDON)) + 0.01]
+    set place_density [expr {
+      $place_density_lb + ((1.0 - $place_density_lb) * $::env(PLACE_DENSITY_LB_ADDON)) + 0.01
+    }]
     if { $place_density > 1.0 } {
       utl::error FLW 24 \
         "Place density exceeds 1.0 (current PLACE_DENSITY_LB_ADDON = \
@@ -240,8 +284,8 @@ proc source_env_var_if_exists { env_var } {
 # will be default and this code will be deleted.
 proc hier_options { } {
   if {
-    ([env_var_equals SYNTH_WRAPPED_OPERATORS 1] ||
-      [env_var_equals SWAP_ARITH_OPERATORS 1]) &&
+    ($::env(SYNTH_WRAPPED_OPERATORS) ||
+      $::env(SWAP_ARITH_OPERATORS)) &&
     !$::env(OPENROAD_HIERARCHICAL)
   } {
     error "SYNTH_WRAPPED_OPERATORS or SWAP_ARITH_OPERATORS require OPENROAD_HIERARCHICAL to be set."
@@ -277,7 +321,7 @@ proc is_physical_only_master { master } {
 proc has_signal_pins { master } {
   foreach mterm [$master getMTerms] {
     set sig_type [$mterm getSigType]
-    if { $sig_type != "POWER" && $sig_type != "GROUND" } {
+    if { $sig_type ne "POWER" && $sig_type ne "GROUND" } {
       return 1
     }
   }
@@ -288,7 +332,7 @@ proc has_signal_pins { master } {
 proc has_liberty_cell { master } {
   set master_name [$master getName]
   set lib_cells [get_lib_cells -quiet */$master_name]
-  if { $lib_cells == {} } {
+  if { [llength $lib_cells] == 0 } {
     return 0
   }
   return 1
@@ -330,9 +374,21 @@ proc endpoint_slack_file { step } {
 # with that SPEF; whether a .spef file exists says nothing.
 proc final_extracts_parasitics { } {
   return [expr {
-    [env_var_exists_and_non_empty RCX_RULES]
+    $::env(RCX_RULES) ne ""
     && !$::env(SKIP_DETAILED_ROUTE)
   }]
+}
+
+# LIB_MODEL=CCS reads CCS libraries. The prima delay calculator simulates
+# the driver waveform on the RC network and costs tens of table lookups
+# per net, so it is used only once the design has global routes, which is
+# when estimate_parasitics switches from placement estimates to global
+# routing parasitics. Call it after the design is loaded or routed.
+proc use_ccs_delay_calculator { } {
+  if { $::env(LIB_MODEL) eq "CCS" && [grt::have_routes] } {
+    puts "Using CCS delay calculation"
+    log_cmd set_delay_calculator prima
+  }
 }
 
 # Load the parasitics that step is timed with and return where they came
@@ -340,7 +396,7 @@ proc final_extracts_parasitics { } {
 # design is placed, what OpenROAD estimates (global routes if there are
 # any, else placement), else none.
 proc orfs_load_parasitics { step } {
-  if { $step == "6_final" && [final_extracts_parasitics] } {
+  if { $step eq "6_final" && [final_extracts_parasitics] } {
     log_cmd read_spef $::env(RESULTS_DIR)/6_final.spef
   } elseif { [grt::design_is_placed] } {
     log_cmd estimate_parasitics
@@ -407,7 +463,7 @@ proc copy_endpoint_slack { input_file output_file } {
   }
   set step [file rootname [file tail $output_file]]
   set chip [[ord::get_db] getChip]
-  if { $chip != "NULL" && [$chip getBlock] != "NULL" } {
+  if { $chip ne "NULL" && [$chip getBlock] ne "NULL" } {
     write_endpoint_slack $step
     return
   }
@@ -474,7 +530,7 @@ proc source_step_tcl { hook_type step_name } {
 # shows what the surgery changed. They are no make target and no build
 # output.
 proc synth_verilog_files { } {
-  if { ![env_var_exists_and_non_empty SYNTH_VERILOG_SURGERY] } {
+  if { $::env(SYNTH_VERILOG_SURGERY) eq "" } {
     return $::env(VERILOG_FILES)
   }
   set names [lmap f $::env(VERILOG_FILES) { file tail $f }]
@@ -490,7 +546,7 @@ proc synth_verilog_files { } {
     lappend cmd $::env(PYTHON_EXE)
   }
   lappend cmd {*}$::env(SYNTH_VERILOG_SURGERY) \
-    {*}[env_var_or_empty SYNTH_VERILOG_SURGERY_ARGS] \
+    {*}$::env(SYNTH_VERILOG_SURGERY_ARGS) \
     --out-dir $dir -- {*}$::env(VERILOG_FILES)
   puts "SYNTH_VERILOG_SURGERY: [join $cmd]"
   exec {*}$cmd >@ stdout 2>@ stderr
