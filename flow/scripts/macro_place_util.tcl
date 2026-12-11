@@ -1,16 +1,6 @@
-if { [find_macros] != "" } {
-  if { ![env_var_exists_and_non_empty RTLMP_RPT_DIR] } {
-    set ::env(RTLMP_RPT_DIR) "$::env(OBJECTS_DIR)/rtlmp"
-  }
-  if { ![env_var_exists_and_non_empty RTLMP_RPT_FILE] } {
-    set ::env(RTLMP_RPT_FILE) "partition.txt"
-  }
-  if { ![env_var_exists_and_non_empty RTLMP_BLOCKAGE_FILE] } {
-    set ::env(RTLMP_BLOCKAGE_FILE) "$::env(OBJECTS_DIR)/rtlmp/partition.txt.blockage"
-  }
-
+if { [find_macros] ne "" } {
   # If wrappers defined replace macros with their wrapped version
-  if { [env_var_exists_and_non_empty MACRO_WRAPPERS] } {
+  if { $::env(MACRO_WRAPPERS) ne "" } {
     source $::env(MACRO_WRAPPERS)
 
     set wrapped_macros [dict keys [dict get $wrapper around]]
@@ -26,7 +16,7 @@ if { [find_macros] != "" } {
     }
   }
 
-  if { [env_var_exists_and_non_empty MACRO_PLACEMENT_TCL] } {
+  if { $::env(MACRO_PLACEMENT_TCL) ne "" } {
     log_cmd source $::env(MACRO_PLACEMENT_TCL)
   }
 
@@ -48,7 +38,7 @@ if { [find_macros] != "" } {
   append_env_var additional_rtlmp_args RTLMP_OUTLINE_WT -outline_weight 1
   append_env_var additional_rtlmp_args RTLMP_BOUNDARY_WT -boundary_weight 1
   append_env_var additional_rtlmp_args RTLMP_NOTCH_WT -notch_weight 1
-  append_env_var additional_rtlmp_args RTLMP_RPT_DIR -report_directory 1
+  lappend additional_rtlmp_args -report_directory $::env(RTLMP_RPT_DIR)
   append_env_var additional_rtlmp_args RTLMP_KEEP_CLUSTERING \
     -keep_clustering_data 0
   append_env_var additional_rtlmp_args RTLMP_FENCE_LX -fence_lx 1
@@ -60,7 +50,7 @@ if { [find_macros] != "" } {
 
   set all_args $additional_rtlmp_args
 
-  if { [env_var_exists_and_non_empty RTLMP_ARGS] } {
+  if { $::env(RTLMP_ARGS) ne "" } {
     set all_args $::env(RTLMP_ARGS)
   }
 
