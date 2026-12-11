@@ -136,6 +136,7 @@ export MAX_ROUTING_LAYER    ?= Metal5
 #export DISABLE_VIA_GEN      ?= 1
 
 export OPT_POST_GRT_WNS     ?= 0
+export GLOBAL_ROUTE_USE_CUGR ?= 1
 
 # Define fastRoute tcl
 export FASTROUTE_TCL ?= $(PLATFORM_DIR)/fastroute.tcl
@@ -163,11 +164,11 @@ export GND_NETS_VOLTAGES  ?= VSS 0.0
 export IR_DROP_LAYER ?= Metal1
 
 # DRC Check
-export KLAYOUT_DRC_FILE ?= $(PLATFORM_DIR)/drc/sg13g2_minimal.lydrc
+export KLAYOUT_DRC_FILE ?= $(PLATFORM_DIR)/drc/sg13g2_minimal_drc.py
 
 #LVS Check
 export CDL_FILE ?= $(PLATFORM_DIR)/cdl/sg13g2_stdcell.cdl
-#export KLAYOUT_LVS_FILE = $(PLATFORM_DIR)/lvs/$(PLATFORM).lylvs
+export KLAYOUT_LVS_FILE ?= $(PLATFORM_DIR)/lvs/sg13g2_lvs.py
 
 export REMOVE_CELLS_FOR_LEC ?= "bondpad_70* sg13g2*"
 
