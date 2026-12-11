@@ -14,7 +14,7 @@ erase_non_stage_variables synth
 # timestamps matter for make's up-to-date checks; touch -r preserves them
 # with nanosecond precision and, unlike cp --preserve=timestamps, is
 # portable to macOS/BSD.
-if { [env_var_exists_and_non_empty SYNTH_NETLIST_FILES] } {
+if { $::env(SYNTH_NETLIST_FILES) ne "" } {
   if { [llength $::env(SYNTH_NETLIST_FILES)] == 1 } {
     log_cmd exec cp $::env(SYNTH_NETLIST_FILES) $::env(RESULTS_DIR)/1_2_yosys.v
     log_cmd exec touch -r $::env(SYNTH_NETLIST_FILES) \
@@ -24,19 +24,17 @@ if { [env_var_exists_and_non_empty SYNTH_NETLIST_FILES] } {
     # keep things simple we just use the creation date
     log_cmd exec cat {*}$::env(SYNTH_NETLIST_FILES) > $::env(RESULTS_DIR)/1_2_yosys.v
   }
-  if { [env_var_exists_and_non_empty CACHED_REPORTS] } {
-    foreach report $::env(CACHED_REPORTS) {
-      set dst $::env(REPORTS_DIR)/[file tail $report]
-      log_cmd exec cp $report $dst
-      log_cmd exec touch -r $report $dst
-    }
+  foreach report $::env(CACHED_REPORTS) {
+    set dst $::env(REPORTS_DIR)/[file tail $report]
+    log_cmd exec cp $report $dst
+    log_cmd exec touch -r $report $dst
   }
   exit
 }
 
 proc read_checkpoint { file } {
   # We are reading a Yosys checkpoint
-  if { [file extension $file] == ".json" } {
+  if { [file extension $file] eq ".json" } {
     read_json $file
   } else {
     read_rtlil $file
@@ -70,14 +68,12 @@ proc read_design_sources { } {
 
   # Setup verilog include directories
   set vIdirsArgs ""
-  if { [env_var_exists_and_non_empty VERILOG_INCLUDE_DIRS] } {
-    foreach dir $::env(VERILOG_INCLUDE_DIRS) {
-      lappend vIdirsArgs "-I$dir"
-    }
-    set vIdirsArgs [join $vIdirsArgs]
+  foreach dir $::env(VERILOG_INCLUDE_DIRS) {
+    lappend vIdirsArgs "-I$dir"
   }
+  set vIdirsArgs [join $vIdirsArgs]
 
-  if { [env_var_equals SYNTH_HDL_FRONTEND slang] } {
+  if { $::env(SYNTH_HDL_FRONTEND) eq "slang" } {
     # read_slang is built into Yosys >= 0.67, which vendors the frontend
     # under frontends/slang. Older Yosys needs the same code loaded as an
     # out-of-tree plugin; `plugin -i` finds it on YOSYS_PLUGIN_PATH. The
@@ -94,7 +90,7 @@ proc read_design_sources { } {
     lappend slang_args {*}[synth_verilog_files]
 
     # Add clock gate cell definition, if available
-    if { [env_var_exists_and_non_empty CLKGATE_MAP_FILE] } {
+    if { $::env(CLKGATE_MAP_FILE) ne "" } {
       lappend slang_args $::env(CLKGATE_MAP_FILE)
     }
 
@@ -107,7 +103,7 @@ proc read_design_sources { } {
     # any competing Verilog definitions in the source files are
     # ignored in favor of the liberty view, consistent with the
     # behavior of the builtin Verilog frontend.
-    if { [env_var_exists_and_non_empty ADDITIONAL_LIBS] } {
+    if { $::env(ADDITIONAL_LIBS) ne "" } {
       foreach m [get_liberty_cell_names] {
         lappend slang_args --blackboxed-module "$m"
       }
@@ -143,7 +139,7 @@ proc read_design_sources { } {
 
     # Workaround for yosys-slang#119
     setattr -unset init
-  } elseif { [env_var_equals SYNTH_HDL_FRONTEND verific] } {
+  } elseif { $::env(SYNTH_HDL_FRONTEND) eq "verific" } {
     if { [env_var_exists_and_non_empty VERILOG_INCLUDE_DIRS] } {
       verific -vlog-incdir {*}$::env(VERILOG_INCLUDE_DIRS)
     }
@@ -164,7 +160,7 @@ proc read_design_sources { } {
     if { [llength [concat [auto_memories_blackboxes] [auto_memories_names inline.txt]]] > 0 } {
       error "AUTO_MEMORIES unsupported with HDL frontend \"$::env(SYNTH_HDL_FRONTEND)\""
     }
-  } elseif { ![env_var_exists_and_non_empty SYNTH_HDL_FRONTEND] } {
+  } elseif { $::env(SYNTH_HDL_FRONTEND) eq "" } {
     verilog_defaults -push
     if { $::env(VERILOG_DEFINES) ne "" } {
       verilog_defaults -add {*}$::env(VERILOG_DEFINES)
@@ -173,7 +169,7 @@ proc read_design_sources { } {
       read_verilog -defer -sv {*}$vIdirsArgs $file
     }
     # Read platform specific mapfile for OPENROAD_CLKGATE cells
-    if { [env_var_exists_and_non_empty CLKGATE_MAP_FILE] } {
+    if { $::env(CLKGATE_MAP_FILE) ne "" } {
       read_verilog -defer $::env(CLKGATE_MAP_FILE)
     }
     verilog_defaults -pop
@@ -212,7 +208,7 @@ proc read_design_sources { } {
   }
 }
 
-if { [env_var_exists_and_non_empty ABC_SCRIPT] } {
+if { $::env(ABC_SCRIPT) ne "" } {
   puts "Using ABC script $::env(ABC_SCRIPT)."
   set abc_script $::env(ABC_SCRIPT)
 } elseif { $::env(ABC_AREA) } {
@@ -229,6 +225,15 @@ foreach lib $::env(LIB_FILES) {
   append lib_args "-liberty $lib "
 }
 
+# Technology mapping reads each liberty file whole, every time it runs.
+# A block's timing model is no mapping target (see BLOCKS below).
+set map_lib_args ""
+foreach lib $::env(LIB_FILES) {
+  if { $lib ni $::env(BLOCK_TYP_LIBS) } {
+    append map_lib_args "-liberty $lib "
+  }
+}
+
 # Exclude dont_use cells. This includes macros that are specified via
 # LIB_FILES and ADDITIONAL_LIBS that are included in LIB_FILES.
 set lib_dont_use_args ""
@@ -243,7 +248,7 @@ foreach block $::env(BLOCKS) {
 
 # Technology mapping for cells
 set abc_args [list -script $abc_script \
-  {*}$lib_args {*}$lib_dont_use_args -constr $::env(OBJECTS_DIR)/abc.constr]
+  {*}$map_lib_args {*}$lib_dont_use_args -constr $::env(OBJECTS_DIR)/abc.constr]
 
 set constr [open $::env(OBJECTS_DIR)/abc.constr w]
 puts $constr "set_driving_cell $::env(ABC_DRIVER_CELL)"
@@ -262,19 +267,19 @@ proc convert_liberty_areas { } {
       continue
     }
     set area [rtlil::get_attr -string -mod $cell area]
-    if { $found_cell == "" || $area < $found_cell_area } {
+    if { $found_cell eq "" || $area < $found_cell_area } {
       set found_cell $cell
       set found_cell_area $area
     }
   }
-  if { $found_cell == "" } {
+  if { $found_cell eq "" } {
     error "reference nand2 cell not found"
   }
 
   # convert the area on all Liberty cells to a gate number equivalent
   foreach box [tee -q -s result.string select -list-mod =A:area =A:liberty_cell %i] {
     set area [rtlil::get_attr -mod -string $box area]
-    set gate_eq [expr int($area / $found_cell_area)]
+    set gate_eq [expr { int($area / $found_cell_area) }]
     rtlil::set_attr -mod -uint $box gate_cost_equivalent $gate_eq
   }
 
