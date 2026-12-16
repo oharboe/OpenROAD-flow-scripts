@@ -21,15 +21,15 @@ usage: $0 [CMD] [OPTIONS]
   push                          Push the docker image to Docker Hub
 
   OPTIONS:
-  -os=OS_NAME                   Choose between ubuntu20.04 and ubuntu22.04 (default).
+  -os=OS_NAME                   Use ubuntu26.04 (default) or ubuntu24.04.
   -target=TARGET                Choose target for the Docker image:
                                   'dev': os + packages to compile app
                                   'builder': os + packages to compile app +
                                              copy source code and build app
   -threads=N                    Max number of threads to use if compiling.
                                   Default = \$(nproc)
-  -tag=TAG                      Use as the image tag. Default includes the
-                                OpenROAD version and image content hash.
+  -tag=TAG                      Use as the image tag. Default is a hash of
+                                the files that define the image.
   -username=USERNAME            Username to loging at the docker registry.
   -password=PASSWORD            Password to loging at the docker registry.
   -ci                           Install CI tools in image
@@ -45,11 +45,11 @@ EOF
 
 _setup() {
     case "${os}" in
-        "ubuntu20.04")
-            osBaseImage="ubuntu:20.04"
+        "ubuntu24.04")
+            osBaseImage="ubuntu:24.04"
             ;;
-        "ubuntu22.04")
-            osBaseImage="ubuntu:22.04"
+        "ubuntu26.04")
+            osBaseImage="ubuntu:26.04"
             ;;
         *)
             echo "Target OS ${os} not supported" >&2
@@ -67,6 +67,22 @@ _setup() {
             fromImage="${FROM_IMAGE_OVERRIDE:-"${org}/flow-${os}-dev"}:${imageTag}"
             context="."
             buildArgs+=" --build-arg numThreads=${numThreads}"
+            # Git can otherwise find the ORFS repository above a tool directory.
+            local or_version yosys_commit
+            if [[ -e tools/OpenROAD/.git ]] &&
+                or_version=$(git -C tools/OpenROAD describe --tags \
+                    --match '[0-9][0-9]Q[0-9]' --always --dirty 2>/dev/null); then
+                echo "OpenROAD version: ${or_version}"
+                buildArgs+=" --build-arg openroadVersion=${or_version}"
+            fi
+            if [[ -e tools/yosys/.git ]] &&
+                yosys_commit=$(git -C tools/yosys rev-parse --short=9 HEAD 2>/dev/null); then
+                if ! git -C tools/yosys diff --quiet HEAD --; then
+                    yosys_commit+="-dirty"
+                fi
+                echo "Yosys commit: ${yosys_commit}"
+                buildArgs+=" --build-arg yosysCommit=${yosys_commit}"
+            fi
             ;;
         "dev" )
             fromImage="${FROM_IMAGE_OVERRIDE:-$osBaseImage}"
@@ -186,7 +202,7 @@ if [[ -z $(command -v "${_rule}") ]]; then
 fi
 
 # default values, can be overwritten by command line arguments
-os="ubuntu22.04"
+os="ubuntu26.04"
 target="dev"
 numThreads="-1"
 tag=""
