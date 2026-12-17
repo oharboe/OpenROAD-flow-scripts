@@ -45,6 +45,7 @@ Usage: $0 [-h|--help] [-o|--local] [-l|--latest]
           [--with-verific PATH]
           [--openroad-args-overwrite] [--openroad-args STRING]
           [--install-path PATH] [--clean] [--clean-force]
+          [--3d]
 
           [-c|--copy-platforms]
 
@@ -96,6 +97,10 @@ Options:
     --clean-force           Call git clean before compile. WARNING: this option
                             will not ask for confirmation. Useful to remove
                             old build files.
+
+    --3d                    Install the Python requirements of tools/YAP, needed
+                            by the 3D hybrid bonding yield flow but not by the
+                            RTL-to-GDS flow. See docs/user/ThreeDFlow.md.
 
 
 Options valid only for Docker builds:
@@ -197,7 +202,7 @@ while (( "$#" )); do
                         YOSYS_OVERWRITE_ARGS=1
                         ;;
                 --yosys-args)
-                        YOSYS_USER_ARGS+="$2"
+                        YOSYS_USER_ARGS+=" $2"
                         shift
                         ;;
                 --with-verific)
@@ -227,6 +232,9 @@ while (( "$#" )); do
                 --clean-force)
                         CLEAN_BEFORE=1
                         CLEAN_FORCE=1
+                        ;;
+                --3d)
+                        SETUP_3D=1
                         ;;
                 --os=* )
                         DOCKER_OS_NAME="${1#*=}"
@@ -374,18 +382,9 @@ __local_build()
                 export LIBRARY_PATH="${_joined_paths}${LIBRARY_PATH:+:$LIBRARY_PATH}"
                 echo "[INFO] General LIBRARY_PATH=$LIBRARY_PATH"
         fi
-        if [[ -f "/opt/rh/rh-python38/enable" ]]; then
-                set +u
-                source /opt/rh/rh-python38/enable
-                set -u
-        fi
-        if [[ -f "/opt/rh/devtoolset-8/enable" ]]; then
-                # the scl script has unbound variables
-                set +u
-                source /opt/rh/devtoolset-8/enable
-                set -u
-        fi
-        # EL8: the default GCC 8 is too old for kepler-formal.
+        # EL8: the default GCC 8 is too old for Yosys, which needs C++20.
+        # It stays active for kepler-formal, which uses the host compiler
+        # where no downloaded clang is registered (aarch64).
         if [[ -f "/opt/rh/gcc-toolset-13/enable" ]]; then
                 set +u
                 source /opt/rh/gcc-toolset-13/enable
@@ -423,27 +422,20 @@ __local_build()
                 ${YOSYS_ARGS}
         ${NICE} cmake --build tools/yosys/build --target install -j "${PROC}"
 
-        echo "[INFO FLW-0031] Compiling kepler-formal"
-        # -march=x86-64-v3 is valid only for x86 compilers. On Arm, use the
-        # Armv8-A baseline, so that the binary runs on any aarch64 machine.
-        # EL9 ships TBB 2020, where concurrent_map needs
-        # TBB_PREVIEW_CONCURRENT_ORDERED_CONTAINERS; oneTBB ignores it.
-        # EL installs libraries in lib64 by default; the RPATH points to lib.
-        case "$(uname -m)" in
-                aarch64|arm64) KEPLER_MARCH="-march=armv8-a" ;;
-                *) KEPLER_MARCH="-march=x86-64-v3" ;;
-        esac
-        ${NICE} cmake -B tools/kepler-formal/build tools/kepler-formal \
-                -DCMAKE_BUILD_TYPE=Release \
-                -DCMAKE_CXX_FLAGS_RELEASE="-Ofast ${KEPLER_MARCH} -ffast-math -flto -DTBB_PREVIEW_CONCURRENT_ORDERED_CONTAINERS=1" \
-                -DCMAKE_EXE_LINKER_FLAGS="-flto" \
-                -DCMAKE_BUILD_RPATH="${DIR}/tools/kepler-formal/build/thirdparty/naja/src/dnl:${DIR}/tools/kepler-formal/build/thirdparty/naja/src/nl/nl:${DIR}/tools/kepler-formal/build/thirdparty/naja/src/optimization" \
-                -DCMAKE_INSTALL_RPATH="${INSTALL_PATH}/kepler-formal/lib" \
-                -DCMAKE_INSTALL_LIBDIR=lib \
-                -DCMAKE_BUILD_WITH_INSTALL_RPATH=OFF \
-                -DCMAKE_INSTALL_RPATH_USE_LINK_PATH=OFF \
-                -DCMAKE_INSTALL_PREFIX="${INSTALL_PATH}/kepler-formal"
-        ${NICE} cmake --build tools/kepler-formal/build --target install -j "${PROC}"
+        echo "[INFO FLW-0031] Installing kepler-formal"
+        # etc/kepler-formal pins kepler-formal; Bazel downloads it, its
+        # dependencies and the compiler. See etc/kepler-formal/README.md.
+        if ! command -v bazelisk &> /dev/null; then
+                echo "[ERROR FLW-0034] kepler-formal needs bazelisk; run etc/DependencyInstaller.sh -common." >&2
+                exit 1
+        fi
+        KEPLER_PREFIX="${INSTALL_PATH}/kepler-formal"
+        if [[ "${KEPLER_PREFIX}" != /* ]]; then
+                KEPLER_PREFIX="$(pwd)/${KEPLER_PREFIX}"
+        fi
+        (cd "${DIR}/etc/kepler-formal" && \
+                ${NICE} bazelisk run --jobs="${PROC}" //:install -- "${KEPLER_PREFIX}" && \
+                ./install_licenses.sh "${KEPLER_PREFIX}")
 
         if [ ${WITH_VERIFIC} -eq 1 ]; then
                 echo "[INFO FLW-0032] Cleaning up Verific components."
@@ -505,6 +497,17 @@ __common_setup()
         fi
 }
 
+# Set up the 3D hybrid bonding yield flow. tools/YAP comes in with the other
+# submodules; only its Python requirements are opt-in, so that a plain
+# RTL-to-GDS build does not pull them into the user's environment.
+__setup_3d()
+{
+        local venv="${DIR}/tools/install/yap-venv"
+        echo "[INFO FLW-0035] Installing YAP Python requirements for the 3D flow into ${venv}."
+        ${PYTHON_EXE:-python3} -m venv "${venv}"
+        "${venv}/bin/python" -m pip install -r "${DIR}/tools/YAP/requirements.txt"
+}
+
 __logging()
 {
         local log_file="build_openroad.log"
@@ -537,6 +540,10 @@ if [ ! -z "${CLEAN_BEFORE+x}" ]; then
 fi
 __args_setup
 __common_setup
+
+if [ ! -z "${SETUP_3D+x}" ]; then
+        __setup_3d
+fi
 
 # Choose install method
 if [ -z "${LOCAL_BUILD+x}" ] && command -v docker &> /dev/null; then
