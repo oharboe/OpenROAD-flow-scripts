@@ -17,3 +17,5 @@ export ASAP7_USE_VT           = LVT
 
 export RECOVER_POWER          = 1
 
+export SETUP_REPAIR_PHASES = PARALLEL_EVAL
+export REBUFFER_SIZE_DRIVER = 1
