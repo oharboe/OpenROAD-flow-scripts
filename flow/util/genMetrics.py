@@ -7,6 +7,7 @@
 
 import hashlib
 import os
+import shlex
 import shutil
 from datetime import datetime, timedelta
 from collections import defaultdict
@@ -214,6 +215,43 @@ def merge_jsons(root_path, output, files):
         output.update(data)
 
 
+def openroad_binary():
+    """The binary OPENROAD_EXE runs: its last word.
+
+    OPENROAD_EXE is a command, and a wrapper such as gdb, valgrind or perf
+    comes first in it. The version is asked of the binary alone: through
+    the wrapper, gdb's banner would be read as the version, and perf
+    record would overwrite perf.data with a profile of the query."""
+    return shlex.split(os.environ.get("OPENROAD_EXE", "openroad"))[-1]
+
+
+# Stage log files written by `make all` in flow/Makefile, paired with their
+# metadata.json metric prefixes. Under SYNTH_USE_SYN=1 (no 1_2_yosys.log),
+# 1_synth.log is the sole synthesis step and maps to "synth" instead of
+# "synth_odb".
+STAGE_LOG_FILES = (
+    ("synth_canonicalize", "1_1_yosys_canonicalize.log"),
+    ("synth", "1_2_yosys.log"),
+    ("synth_odb", "1_synth.log"),
+    ("floorplan", "2_1_floorplan.log"),
+    ("floorplan_macro", "2_2_floorplan_macro.log"),
+    ("floorplan_tap", "2_3_floorplan_tapcell.log"),
+    ("floorplan_pdn", "2_4_floorplan_pdn.log"),
+    ("globalplace_skip_io", "3_1_place_gp_skip_io.log"),
+    ("globalplace_io", "3_2_place_iop.log"),
+    ("globalplace", "3_3_place_gp.log"),
+    ("placeopt", "3_4_place_resized.log"),
+    ("detailedplace", "3_5_place_dp.log"),
+    ("cts", "4_1_cts.log"),
+    ("globalroute", "5_1_grt.log"),
+    ("detailedroute", "5_2_route.log"),
+    ("fillcell", "5_3_fillcell.log"),
+    ("finish_fill", "6_1_fill.log"),
+    ("finish", "6_report.log"),
+    ("finish_merge", "6_1_merge.log"),
+)
+
+
 def extract_metrics(
     cwd, platform, design, flow_variant, output, hier_json, logPath, rptPath, resultPath
 ):
@@ -222,7 +260,7 @@ def extract_metrics(
     metrics_dict = defaultdict(dict)
     metrics_dict["run__flow__generate_date"] = datetime.now().strftime("%Y-%m-%d %H:%M")
     metrics_dict["run__flow__metrics_version"] = "Metrics_2.1.2"
-    cmdOutput = check_output([os.environ.get("OPENROAD_EXE", "openroad"), "-version"])
+    cmdOutput = check_output([openroad_binary(), "-version"])
     cmdFields = [x.decode("utf-8") for x in cmdOutput.split()]
     metrics_dict["run__flow__openroad_version"] = str(cmdFields[0])
     if len(cmdFields) > 1:
@@ -306,35 +344,14 @@ def extract_metrics(
             rptPath + "/6_finish.rpt",
         )
 
-    extractGnuTime("finish", metrics_dict, logPath + "/6_report.log")
-
     # Accumulate time
     # =========================================================================
 
-    extractGnuTime("synth", metrics_dict, logPath + "/1_synth.log")  # syn
-    extractGnuTime("synth", metrics_dict, logPath + "/1_2_yosys.log")  # yosys
-    extractGnuTime("floorplan", metrics_dict, logPath + "/2_1_floorplan.log")
-    extractGnuTime("floorplan_io", metrics_dict, logPath + "/2_2_floorplan_io.log")
-    extractGnuTime(
-        "floorplan_macro", metrics_dict, logPath + "/2_3_floorplan_macro.log"
-    )
-    extractGnuTime(
-        "floorplan_tap", metrics_dict, logPath + "/2_4_floorplan_tapcell.log"
-    )
-    extractGnuTime("floorplan_pdn", metrics_dict, logPath + "/2_5_floorplan_pdn.log")
-    extractGnuTime(
-        "globalplace_skip_io", metrics_dict, logPath + "/3_1_place_gp_skip_io.log"
-    )
-    extractGnuTime("globalplace_io", metrics_dict, logPath + "/3_2_place_iop.log")
-    extractGnuTime("globalplace", metrics_dict, logPath + "/3_3_place_gp.log")
-    extractGnuTime("placeopt", metrics_dict, logPath + "/3_4_place_resized.log")
-    extractGnuTime("detailedplace", metrics_dict, logPath + "/3_5_place_dp.log")
-    extractGnuTime("cts", metrics_dict, logPath + "/4_1_cts.log")
-    extractGnuTime("globalroute", metrics_dict, logPath + "/5_1_grt.log")
-    extractGnuTime("fillcell", metrics_dict, logPath + "/5_2_fillcell.log")
-    extractGnuTime("detailedroute", metrics_dict, logPath + "/5_3_route.log")
-    extractGnuTime("finish_merge", metrics_dict, logPath + "/6_1_merge.log")
-    extractGnuTime("finish", metrics_dict, logPath + "/6_report.log")
+    has_yosys_log = os.path.isfile(os.path.join(logPath, "1_2_yosys.log"))
+    for prefix, log_name in STAGE_LOG_FILES:
+        if log_name == "1_synth.log" and not has_yosys_log:
+            prefix = "synth"
+        extractGnuTime(prefix, metrics_dict, os.path.join(logPath, log_name))
 
     failed = False
     total = timedelta()
