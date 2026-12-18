@@ -17,7 +17,7 @@ if { $::env(GPL_TIMING_DRIVEN) } {
 if { ![env_var_exists_and_non_empty FOOTPRINT] } {
   if { !$::env(DONT_BUFFER_PORTS) } {
     puts "Perform port buffering..."
-    buffer_ports {*}[env_var_or_empty BUFFER_PORTS_ARGS]
+    buffer_ports {*}$::env(BUFFER_PORTS_ARGS)
   }
 }
 
@@ -63,7 +63,7 @@ proc do_placement { global_placement_args } {
     -pad_right $::env(CELL_PAD_IN_SITES_GLOBAL_PLACEMENT)] \
     $global_placement_args]
 
-  lappend all_args {*}[env_var_or_empty GLOBAL_PLACEMENT_ARGS]
+  lappend all_args {*}$::env(GLOBAL_PLACEMENT_ARGS)
 
   log_cmd global_placement {*}$all_args
 }
@@ -73,12 +73,12 @@ if { $place_ios } {
   log_cmd reset_placer_config
 }
 
-log_cmd estimate_parasitics
-
 if { $::env(CLUSTER_FLOPS) } {
-  log_cmd cluster_flops {*}[env_var_or_empty CLUSTER_FLOPS_ARGS]
+  # cluster_flops reads timing, so this estimate is never skipped
   log_cmd estimate_parasitics
+  log_cmd cluster_flops {*}$::env(CLUSTER_FLOPS_ARGS)
 }
+estimate_parasitics_for_report
 
 report_metrics 3 "global place" false false
 
