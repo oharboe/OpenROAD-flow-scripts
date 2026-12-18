@@ -72,14 +72,7 @@ proc regfile_internal_net { net placed } {
   return 1
 }
 
-set regfile_list "$::env(RESULTS_DIR)/memories/regfiles.txt"
-set regfile_modules {}
-if { [env_var_equals AUTO_MEMORIES 1] && [file exists $regfile_list] } {
-  set f [open $regfile_list r]
-  set regfile_modules [split [string trim [read $f]] "\n"]
-  close $f
-  set regfile_modules [lsearch -all -inline -not -exact $regfile_modules ""]
-}
+set regfile_modules [auto_memories_names regfiles.txt]
 if { [llength $regfile_modules] > 0 } {
   set block [ord::get_db_block]
   set db [ord::get_db]
@@ -106,8 +99,8 @@ if { [llength $regfile_modules] > 0 } {
       utl::info FLW 9 "register file $module: no instance in the design (removed as dead logic)"
       continue
     }
-    set cells [regfile_netlist "$::env(RESULTS_DIR)/memories/$module.v"]
-    set place [regfile_place_file "$::env(RESULTS_DIR)/memories/$module.place"]
+    set cells [regfile_netlist "$::env(AUTO_MEMORIES_DIR)/$module.v"]
+    set place [regfile_place_file "$::env(AUTO_MEMORIES_DIR)/$module.place"]
     foreach macro $macros {
       set path [$macro getName]
       set parent [$macro getModule]
@@ -240,12 +233,18 @@ if { [llength $regfile_modules] > 0 } {
     # bit no one reads takes its column of the core with it. Before the
     # core is fixed, which the elimination would respect.
     log_cmd eliminate_dead_logic
+    # The cells are new: their supply pins are on no net until the
+    # global connections, stored in the database since floorplan
+    # (GLOBAL_CONNECT_TCL), are made again. Before the core is marked
+    # dont_touch below, which global_connect would skip (ODB-0383), and
+    # the PDN step after it would leave the core unpowered.
+    log_cmd global_connect
     # Cut the rows around the macros now, as tapcell would: cut_rows
     # leaves a row that holds a fixed cell uncut (ODB-0386), so once the
     # core is FIRM a row it shares with a macro would run on under the
     # macro and take an endcap there.
     set cut_args {}
-    if { [env_var_exists_and_non_empty TAP_CELL_NAME] } {
+    if { $::env(TAP_CELL_NAME) ne "" } {
       lappend cut_args -endcap_master $::env(TAP_CELL_NAME)
     }
     if { [env_var_exists_and_non_empty MACRO_ROWS_HALO_X] } {
