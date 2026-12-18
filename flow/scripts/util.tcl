@@ -27,6 +27,15 @@ proc log_cmd { cmd args } {
   return $result
 }
 
+# Parasitics whose only reader is report_metrics, which returns at once
+# when SKIP_REPORT_METRICS is set.
+proc estimate_parasitics_for_report { } {
+  if { $::env(SKIP_REPORT_METRICS) } {
+    return
+  }
+  log_cmd estimate_parasitics
+}
+
 proc repair_timing_helper { args } {
   set additional_args {}
   append_env_var additional_args SETUP_SLACK_MARGIN -setup_margin 1
@@ -104,10 +113,6 @@ proc sdc_file_of { design_file } {
   return $sdc_file
 }
 
-proc env_var_equals { env_var value } {
-  return [expr { [info exists ::env($env_var)] && $::env($env_var) == $value }]
-}
-
 proc env_var_exists_and_non_empty { env_var } {
   return [expr { [info exists ::env($env_var)] && ![string equal $::env($env_var) ""] }]
 }
@@ -120,7 +125,7 @@ proc env_var_exists_and_non_empty { env_var } {
 
 # The words of one of those lists; none without AUTO_MEMORIES.
 proc auto_memories_words { list } {
-  if { ![env_var_equals AUTO_MEMORIES 1] } {
+  if { !$::env(AUTO_MEMORIES) } {
     return {}
   }
   set fh [open "$::env(AUTO_MEMORIES_DIR)/$list" r]
@@ -162,7 +167,7 @@ proc auto_memories_views { ext } {
 proc append_env_var { list_name var_name prefix has_arg } {
   upvar $list_name list
   if {
-    (!$has_arg && [env_var_equals $var_name 1]) ||
+    (!$has_arg && $::env($var_name)) ||
     ($has_arg && [env_var_exists_and_non_empty $var_name])
   } {
     lappend list $prefix
@@ -288,8 +293,8 @@ proc source_env_var_if_exists { env_var } {
 # will be default and this code will be deleted.
 proc hier_options { } {
   if {
-    ([env_var_equals SYNTH_WRAPPED_OPERATORS 1] ||
-      [env_var_equals SWAP_ARITH_OPERATORS 1]) &&
+    ($::env(SYNTH_WRAPPED_OPERATORS) ||
+      $::env(SWAP_ARITH_OPERATORS)) &&
     !$::env(OPENROAD_HIERARCHICAL)
   } {
     error "SYNTH_WRAPPED_OPERATORS or SWAP_ARITH_OPERATORS require OPENROAD_HIERARCHICAL to be set."
