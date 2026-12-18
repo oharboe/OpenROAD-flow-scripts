@@ -19,7 +19,7 @@ if { $::env(FLOORPLAN_DEF) ne "" } {
   log_cmd global_placement -skip_io -density [place_density_with_lb_addon] \
     -pad_left $::env(CELL_PAD_IN_SITES_GLOBAL_PLACEMENT) \
     -pad_right $::env(CELL_PAD_IN_SITES_GLOBAL_PLACEMENT) \
-    {*}[env_var_or_empty GLOBAL_PLACEMENT_ARGS] \
+    {*}$::env(GLOBAL_PLACEMENT_ARGS) \
     {*}$global_placement_args
 }
 
